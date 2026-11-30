@@ -254,8 +254,12 @@ async function start() {
 function startCalibration() {
   lastCountFrameTime = null;
   mode = "calibrating";
+  $("faceGuide").hidden = false;   // 開始校正時，顯示臉型定位框與距離提示
+  $("faceDistanceHint").hidden = false;
   calibStart = performance.now();
   lastCalibrationStep = null;
+    // 重新校正時，重設校正完成時間
+  calibrationFinishedAt = 0;
   samples = { rest: [], max: [] };
   $("calibBanner").hidden = false;
   $("resetBtn").disabled = true;
@@ -264,7 +268,21 @@ function startCalibration() {
   say("校正中");
 }
 
-function calibrationTick(now, a) {
+function calibrationTick(now, a, facingCamera) {
+  // 如果校正時沒有正對鏡頭，就清除樣本並重新開始校正
+if (!facingCamera) {
+  calibStart = now;
+  lastCalibrationStep = null;
+
+  // 清除之前收集的休息與最大動作樣本
+  samples = {
+    rest: [],
+    max: []
+  };
+
+  $("calibBanner").textContent = "請正對鏡頭，準備重新校正";
+  return;
+}
   const elapsed = now - calibStart;
   const current = CALIB_STEPS.find((step) => elapsed < step.until);
   const banner = $("calibBanner");
@@ -278,15 +296,27 @@ function calibrationTick(now, a) {
         speakMessage(current.collect === "rest" ? "請保持放鬆" : "可以開始了");
       }
     }
-    if (current.collect && Number.isFinite(a)) {
-      samples[current.collect].push(a);
-    }
+    // 只有正對鏡頭，而且成功取得動作數值時，才收集校正樣本
+if (current.collect) {
+
+  if (!facingCamera) {
+    // 頭部轉向時，不收集這一幀的樣本
+    banner.textContent = "請正對鏡頭，暫不收集樣本";
+  } else if (Number.isFinite(a)) {
+    // 正對鏡頭時，才把動作數值存入樣本
+    samples[current.collect].push(a);
+  }
+}
     return;
   }
 
   if (!samples.rest.length || !samples.max.length) {
-    banner.hidden = true;
-    mode = "idle";
+  banner.hidden = true;
+  mode = "idle";
+
+  // 校正失敗時也隱藏定位框
+  $("faceGuide").hidden = true;
+  $("faceDistanceHint").hidden = true;
     $("calibrationInfo").textContent = "校正未完成";
     say("校正時偵測不到臉，請正對鏡頭再校正一次");
     return;
@@ -297,6 +327,10 @@ function calibrationTick(now, a) {
     state = initialState();
     calibrationFinishedAt = now;
     mode = "waitingForRelease";
+  
+    // 校正成功，立即隱藏臉型定位框與距離提示
+    $("faceGuide").hidden = true;
+    $("faceDistanceHint").hidden = true;
     $("calibrationInfo").textContent =
       `校正數值｜放鬆 ${calib.rest.toFixed(3)}、盡力 ${calib.max.toFixed(3)}`;
 
@@ -306,9 +340,13 @@ function calibrationTick(now, a) {
     say(message);
     speakMessage(message);
   } catch (error) {
-    banner.hidden = true;
-    mode = "idle";
-    $("calibrationInfo").textContent = "校正未完成";
+  banner.hidden = true;
+  mode = "idle";
+
+  // 校正發生錯誤時，隱藏定位框
+  $("faceGuide").hidden = true;
+  $("faceDistanceHint").hidden = true;
+  $("calibrationInfo").textContent = "校正未完成";
     say(error.message);
   }
 }
@@ -449,10 +487,24 @@ function loop() {
     window.__oral = { ...window.__oral, frames: window.__oral.frames + 1, faces: window.__oral.faces + (landmarks ? 1 : 0), lastA: a };
     draw(landmarks);
     const facingCamera = isFaceFacingCamera(landmarks);
-    updateFaceGuide(landmarks, facingCamera);
+    // 只有在校正模式時才顯示臉部定位框
+const faceGuide = $("faceGuide");
+const faceDistanceHint = $("faceDistanceHint");
+
+// 校正尚未完成，或正在重新校正時，顯示定位框
+if (calibrationFinishedAt === 0 || mode === "calibrating") {
+  updateFaceGuide(landmarks, facingCamera);
+
+  faceGuide.hidden = false;
+  faceDistanceHint.hidden = false;
+} else {
+  // 校正成功後，隱藏定位框與距離提示
+  faceGuide.hidden = true;
+  faceDistanceHint.hidden = true;
+}
 
     if (mode === "calibrating") {
-      calibrationTick(now, a);
+      calibrationTick(now, a, facingCamera);
     } else if (mode === "waitingForRelease") {
       waitForReleaseAfterCalibration(now, a);
     
@@ -546,6 +598,9 @@ $("exerciseSel").addEventListener("change", (event) => {
 
   // 停止目前的計數或校正流程
   mode = "idle";
+ // 切換動作時，先隱藏定位框
+  $("faceGuide").hidden = true;
+  $("faceDistanceHint").hidden = true;
 
   // 次數歸零，進度重新開始
   state = initialState();

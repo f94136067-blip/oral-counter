@@ -8,8 +8,8 @@ export const LM = Object.freeze({
   lowerLipIn: 14,   // 下唇內緣中央
   faceLeft: 234,    // 左臉外緣
   faceRight: 454,   // 右臉外緣
-  cheekLeftLower: 416,  // 左臉頰鼓起
-  cheekRightLower: 192, // 右臉頰鼓起
+  cheekLeft: 361,  // 左臉頰鼓起
+  cheekRight: 132, // 右臉頰鼓起
   noseTip: 1,           // 鼻尖作為臉部中央參考點
   eyeOuterLeft: 33,     // 左眼外眼角
   eyeOuterRight: 263,   // 右眼外眼角
@@ -82,60 +82,60 @@ export const EXERCISES = Object.freeze({
   }),
 
  // 新增：左臉頰鼓起
+    // 左臉頰鼓起
   leftCheek: Object.freeze({
     name: "左臉頰鼓起",
     hint: "鼓起左邊臉頰，並用手指輕輕頂住",
 
-    // 顯示左臉頰、鼻尖及兩眼外眼角的偵測點
+    // 顯示左臉頰外緣、鼻尖及臉寬參考點
     points: [
-      LM.cheekLeftLower,
-      LM.noseTip,
-      LM.eyeOuterRight,
-      LM.eyeOuterLeft
+      LM.cheekLeft,  // 132
+      LM.noseTip,         // 1
+      LM.eyeOuterLeft,    // 33
+      LM.eyeOuterRight    // 263
     ],
 
-    // 左臉頰到鼻尖的距離 ÷ 兩眼外眼角距離
-    // 用比例降低臉部遠近對量測值的影響
+    // 左臉頰外緣到鼻尖的距離 ÷ 兩眼外眼角距離
     measure: (lm, width, height) =>
       dist(
-        lm[LM.cheekLeftLower],
+        lm[LM.cheekLeft],
         lm[LM.noseTip],
         width,
         height
       ) /
       dist(
-        lm[LM.eyeOuterRight],
         lm[LM.eyeOuterLeft],
+        lm[LM.eyeOuterRight],
         width,
         height
       ),
   }),
 
    // 新增：右臉頰鼓起
+    // 右臉頰鼓起
   rightCheek: Object.freeze({
     name: "右臉頰鼓起",
     hint: "鼓起右邊臉頰，並用手指輕輕頂住",
 
-    // 顯示右臉頰、鼻尖及兩眼外眼角的偵測點
+    // 顯示右臉頰外緣、鼻尖及臉寬參考點
     points: [
-      LM.cheekRightLower,
-      LM.noseTip,
-      LM.eyeOuterRight,
-      LM.eyeOuterLeft
+      LM.cheekRight, // 361
+      LM.noseTip,         // 1
+      LM.eyeOuterLeft,    // 33
+      LM.eyeOuterRight    // 263
     ],
 
-    // 右臉頰到鼻尖的距離 ÷ 兩眼外眼角距離
-    // 使用比例降低臉部遠近對量測值的影響
+    // 右臉頰外緣到鼻尖的距離 ÷ 兩眼外眼角距離
     measure: (lm, width, height) =>
       dist(
-        lm[LM.cheekRightLower],
+        lm[LM.cheekRight],
         lm[LM.noseTip],
         width,
         height
       ) /
       dist(
-        lm[LM.eyeOuterRight],
         lm[LM.eyeOuterLeft],
+        lm[LM.eyeOuterRight],
         width,
         height
       ),

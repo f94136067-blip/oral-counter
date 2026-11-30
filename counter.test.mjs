@@ -179,104 +179,76 @@ test("smile measure = mouth width / face width, independent of distance to camer
 });
 
 
-// 左臉頰鼓起：確認 measure() 不受臉離鏡頭遠近影響
-test("leftCheek measure is independent of distance to camera", () => {
-  // 建立模擬臉部，scale 越小代表臉離鏡頭越遠
-  const face = (scale) => {
-    const lm = Array.from(
-      { length: 478 },
-      () => ({ x: 0.5, y: 0.5 })
-    );
 
-    // 左臉頰下方偵測點
-    lm[LM.cheekLeftLower] = {
-      x: 0.5 - 0.12 * scale,
-      y: 0.5 + 0.12 * scale
-    };
+// 河豚鼓鼓：確認左、右臉頰使用新偵測點
+// 並且 measure() 不受臉離鏡頭遠近影響
 
-    // 鼻尖參考點
-    lm[LM.noseTip] = {
-      x: 0.5,
-      y: 0.5
-    };
+function makeCheekFace(scale) {
+  const lm = Array.from(
+    { length: 478 },
+    () => ({ x: 0.5, y: 0.5 })
+  );
 
-    // 左右眼外眼角
-    lm[LM.eyeOuterRight] = {
-      x: 0.5 - 0.2 * scale,
-      y: 0.5
-    };
-
-    lm[LM.eyeOuterLeft] = {
-      x: 0.5 + 0.2 * scale,
-      y: 0.5
-    };
-
-    return lm;
+  // 鼻尖（1）
+  lm[LM.noseTip] = {
+    x: 0.5,
+    y: 0.5
   };
 
-  // 模擬臉靠近鏡頭
+  // 左臉頰外緣（132）
+  lm[LM.cheekLeftOuter] = {
+    x: 0.5 - 0.15 * scale,
+    y: 0.5
+  };
+
+  // 右臉頰外緣（361）
+  lm[LM.cheekRightOuter] = {
+    x: 0.5 + 0.15 * scale,
+    y: 0.5
+  };
+
+  // 臉寬參考點（33、263）
+  lm[LM.eyeOuterLeft] = {
+    x: 0.5 - 0.2 * scale,
+    y: 0.5
+  };
+
+  lm[LM.eyeOuterRight] = {
+    x: 0.5 + 0.2 * scale,
+    y: 0.5
+  };
+
+  return lm;
+}
+
+// 測試左臉頰
+test("leftCheek uses landmark 132 and is independent of camera distance", () => {
   const near = EXERCISES.leftCheek.measure(
-    face(1.0), 640, 480
+    makeCheekFace(1.0), 640, 480
   );
 
-  // 模擬臉遠離鏡頭
   const far = EXERCISES.leftCheek.measure(
-    face(0.5), 640, 480
+    makeCheekFace(0.5), 640, 480
   );
 
-  // 確認遠近兩種情況的量測結果相同
+  assert.ok(Math.abs(near - 0.375) < 1e-9);
   assert.ok(Math.abs(near - far) < 1e-9);
 });
 
-
-// 右臉頰鼓起：確認 measure() 不受臉離鏡頭遠近影響
-test("rightCheek measure is independent of distance to camera", () => {
-  // 建立模擬臉部，scale 越小代表臉離鏡頭越遠
-  const face = (scale) => {
-    const lm = Array.from(
-      { length: 478 },
-      () => ({ x: 0.5, y: 0.5 })
-    );
-
-    // 右臉頰下方偵測點
-    lm[LM.cheekRightLower] = {
-      x: 0.5 + 0.12 * scale,
-      y: 0.5 + 0.12 * scale
-    };
-
-    // 鼻尖參考點
-    lm[LM.noseTip] = {
-      x: 0.5,
-      y: 0.5
-    };
-
-    // 左右眼外眼角
-    lm[LM.eyeOuterRight] = {
-      x: 0.5 - 0.2 * scale,
-      y: 0.5
-    };
-
-    lm[LM.eyeOuterLeft] = {
-      x: 0.5 + 0.2 * scale,
-      y: 0.5
-    };
-
-    return lm;
-  };
-
-  // 模擬臉靠近鏡頭
+// 測試右臉頰
+test("rightCheek uses landmark 361 and is independent of camera distance", () => {
   const near = EXERCISES.rightCheek.measure(
-    face(1.0), 640, 480
+    makeCheekFace(1.0), 640, 480
   );
 
-  // 模擬臉遠離鏡頭
   const far = EXERCISES.rightCheek.measure(
-    face(0.5), 640, 480
+    makeCheekFace(0.5), 640, 480
   );
 
-  // 確認遠近兩種情況的量測結果相同
+  assert.ok(Math.abs(near - 0.375) < 1e-9);
   assert.ok(Math.abs(near - far) < 1e-9);
 });
+
 
 
 test("reaching target count shows completion message and stops counting", () => {
