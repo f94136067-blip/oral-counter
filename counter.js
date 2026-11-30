@@ -72,7 +72,10 @@ export function step(state, a, t, calib, opts = DEFAULTS) {
     if (p >= opts.onAt) {
       return Object.freeze({ ...base, phase: PHASE.HOLDING, holdStart: t, heldMs: 0, message: "很好，撐住！" });
     }
-    return Object.freeze({ ...base, heldMs: 0, message: p > 0.4 ? "再用力一點" : state.message });
+    const neutralMessage = state.message === "偵測不到臉"
+      ? "請開始做動作"
+      : state.message;
+    return Object.freeze({ ...base, heldMs: 0, message: p > 0.4 ? "再用力一點" : neutralMessage });
   }
 
   if (state.phase === PHASE.HOLDING) {
@@ -102,7 +105,7 @@ export function step(state, a, t, calib, opts = DEFAULTS) {
 
   // PHASE.RELEASE
   if (p <= opts.releaseAt) {
-    return Object.freeze({ ...base, phase: PHASE.READY, heldMs: 0, message: "準備下一下" });
+    return Object.freeze({ ...base, phase: PHASE.READY, heldMs: 0, message: "準備下一下，可以開始囉！" });
   }
   return Object.freeze({ ...base, message: "請放鬆" });
 }
