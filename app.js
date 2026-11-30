@@ -33,6 +33,7 @@ let calib = null;
 let state = initialState();
 let lastVideoTime = -1;
 let speechEnabled = false;
+let lastCountFrameTime = null;
 
 // 給自動測試看的資訊（不影響功能）
 window.__oral = { frames: 0, faces: 0, lastA: null, mode: () => mode };
@@ -251,6 +252,7 @@ async function start() {
 }
 
 function startCalibration() {
+  lastCountFrameTime = null;
   mode = "calibrating";
   calibStart = performance.now();
   lastCalibrationStep = null;
@@ -321,7 +323,8 @@ function waitForReleaseAfterCalibration(now, a) {
 
   const message = "正式開始！可以做第一下囉";
   state = Object.freeze({ ...initialState(), message });
-  mode = "counting";
+  lastCountFrameTime = null;
+ mode = "counting";
   $("calibBanner").hidden = true;
   $("resetBtn").disabled = false;
   render();
@@ -329,8 +332,38 @@ function waitForReleaseAfterCalibration(now, a) {
 }
 
 
+// 判斷臉部是否正對鏡頭
+function isFaceFacingCamera(landmarks) {
+  // 沒有偵測到臉，或缺少需要的特徵點
+  if (!landmarks || !landmarks[1] ||
+      !landmarks[234] || !landmarks[454]) {
+    return false;
+  }
+
+  // 取得鼻尖與左右臉外緣的水平位置
+  const noseX = landmarks[1].x;
+  const leftX = landmarks[234].x;
+  const rightX = landmarks[454].x;
+
+  // 不論左右特徵點順序，都找出較小與較大的 X
+  const faceLeft = Math.min(leftX, rightX);
+  const faceRight = Math.max(leftX, rightX);
+
+  // 計算鼻尖位於臉部寬度的比例
+  const faceWidth = faceRight - faceLeft;
+
+  // 避免臉部寬度為 0 時發生除以 0
+  if (faceWidth <= 0) return false;
+
+  const noseRatio = (noseX - faceLeft) / faceWidth;
+
+  // 鼻尖必須位於臉部寬度的 35%～65%
+  return noseRatio >= 0.35 && noseRatio <= 0.65;
+}
+
+
 // 判斷臉部與鏡頭的距離，並更新臉型框提示
-function updateFaceGuide(landmarks) {
+function updateFaceGuide(landmarks, facingCamera) {
   const guide = $("faceGuide");
   const hint = $("faceDistanceHint");
 
@@ -340,6 +373,13 @@ function updateFaceGuide(landmarks) {
     guide.style.borderColor = "#ffffff";
     return;
   }
+
+// 如果臉部轉向太多，優先顯示正面提示
+if (!facingCamera) {
+  hint.textContent = "請正對鏡頭";
+  guide.style.borderColor = "#ef4444";
+  return;
+}
 
   // 使用臉部輪廓左右兩側的特徵點
   // 234 是臉部一側，454 是另一側
@@ -408,40 +448,70 @@ function loop() {
     const a = landmarks ? exercise.measure(landmarks, video.videoWidth, video.videoHeight) : null;
     window.__oral = { ...window.__oral, frames: window.__oral.frames + 1, faces: window.__oral.faces + (landmarks ? 1 : 0), lastA: a };
     draw(landmarks);
-    updateFaceGuide(landmarks);
+    const facingCamera = isFaceFacingCamera(landmarks);
+    updateFaceGuide(landmarks, facingCamera);
 
     if (mode === "calibrating") {
       calibrationTick(now, a);
     } else if (mode === "waitingForRelease") {
       waitForReleaseAfterCalibration(now, a);
-    } else if (mode === "counting") {
-      const previousCount = state.count;
-      const previousMessage = state.message;
-      state = Number.isFinite(a)
-        ? step(state, a, now, calib, options())
-        : faceLost(state);
+    
+} else if (mode === "counting") {
 
-      if (state.message !== previousMessage &&
-          (state.message === "再撐久一點" || state.message === NEXT_REP_MESSAGE)) {
-        speakMessage(state.message);
-      }
+  // 如果沒有正對鏡頭，暫停計數
+  if (!facingCamera) {
 
-      if (state.count > previousCount) {
-        recordSystemCount();
-        speakCount(state.count);
-        saveDailyCount(exercise.name);
-        renderDailyRecords();
-      }
+    // 如果正在維持動作，就把轉頭期間的時間從計時中扣除
+    if (state.holdStart !== null && lastCountFrameTime !== null) {
+      const pauseTime = now - lastCountFrameTime;
 
-      if (state.count >= options().targetCount) {
-        mode = "completed";
-        state = Object.freeze({ ...state, message: "完成今天的練習！" });
-      }
-
-      render();
+      state = Object.freeze({
+        ...state,
+        holdStart: state.holdStart + pauseTime
+      });
     }
+
+    // 顯示正面提示，不呼叫 step()，因此不會計數
+    say("請正對鏡頭");
+
+  } else {
+
+    const previousCount = state.count;
+    const previousMessage = state.message;
+
+    state = Number.isFinite(a)
+      ? step(state, a, now, calib, options())
+      : faceLost(state);
+
+    if (state.message !== previousMessage &&
+        (state.message === "再撐久一點" ||
+         state.message === NEXT_REP_MESSAGE)) {
+      speakMessage(state.message);
+    }
+
+    if (state.count > previousCount) {
+      recordSystemCount();
+      speakCount(state.count);
+      saveDailyCount(exercise.name);
+      renderDailyRecords();
+    }
+
+    if (state.count >= options().targetCount) {
+      mode = "completed";
+      state = Object.freeze({
+        ...state,
+        message: "完成今天的練習！"
+      });
+    }
+
+    render();
   }
+  // 記錄這一幀的時間，供下一幀計算暫停時間
+  lastCountFrameTime = now;
+}
+  
   requestAnimationFrame(loop);
+}
 }
 
 $("startBtn").addEventListener("click", start);
@@ -454,8 +524,9 @@ $("resetBtn").addEventListener("click", () => {
 
   // 如果已經完成校正，歸零後就可以重新練習
   if (calib) {
-    mode = "counting";
-  }
+  lastCountFrameTime = null;
+  mode = "counting";
+}
 
   render();
 });
