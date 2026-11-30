@@ -366,38 +366,77 @@ function waitForReleaseAfterCalibration(now, a) {
 }
 
 
-// 判斷臉部是否正對鏡頭
-function isFaceFacingCamera(landmarks) {
-  // 沒有偵測到臉，或缺少需要的特徵點
-  if (!landmarks || !landmarks[1] ||
-      !landmarks[234] || !landmarks[454]) {
-    return false;
+// 判斷臉部是否正對鏡頭：左右轉頭、抬頭、低頭
+function getFacePoseError(landmarks) {
+
+  // 沒有偵測到臉，或缺少必要特徵點
+  if (
+    !landmarks ||
+    !landmarks[1] ||
+    !landmarks[10] ||
+    !landmarks[152] ||
+    !landmarks[234] ||
+    !landmarks[454] ||
+    !landmarks[33] ||
+    !landmarks[263]
+  ) {
+    return "請將臉對準鏡頭";
   }
 
-  // 取得鼻尖與左右臉外緣的水平位置
+  // ===== 1. 偵測左右轉頭 =====
+
   const noseX = landmarks[1].x;
   const leftX = landmarks[234].x;
   const rightX = landmarks[454].x;
 
-  // 不論左右特徵點順序，都找出較小與較大的 X
   const faceLeft = Math.min(leftX, rightX);
   const faceRight = Math.max(leftX, rightX);
-
-  // 計算鼻尖位於臉部寬度的比例
   const faceWidth = faceRight - faceLeft;
 
-  // 避免臉部寬度為 0 時發生除以 0
-  if (faceWidth <= 0) return false;
+  if (faceWidth <= 0) return "請正對鏡頭";
 
   const noseRatio = (noseX - faceLeft) / faceWidth;
 
   // 鼻尖必須位於臉部寬度的 35%～65%
-  return noseRatio >= 0.35 && noseRatio <= 0.65;
+  if (noseRatio < 0.35 || noseRatio > 0.65) {
+    return "請勿左右轉頭，正對鏡頭";
+  }
+
+
+  // ===== 2. 偵測抬頭、低頭 =====
+
+  // 眼睛中間的位置
+  const eyeY = (landmarks[33].y + landmarks[263].y) / 2;
+
+  // 鼻尖與下巴的位置
+  const noseY = landmarks[1].y;
+  const chinY = landmarks[152].y;
+
+  // 計算眼睛到下巴的垂直距離
+  const faceHeight = chinY - eyeY;
+
+  if (faceHeight <= 0) return "請正對鏡頭";
+
+  // 計算鼻尖在眼睛到下巴之間的相對位置
+  const noseVerticalRatio = (noseY - eyeY) / faceHeight;
+
+  // 鼻尖太靠近眼睛，可能是抬頭
+  if (noseVerticalRatio < 0.28) {
+    return "請勿抬頭，眼睛看向鏡頭";
+  }
+
+  // 鼻尖太靠近下巴，可能是低頭
+  if (noseVerticalRatio > 0.38) {
+    return "請勿低頭，眼睛看向鏡頭";
+  }
+
+  // 姿勢正常
+  return null;
 }
 
 
 // 判斷臉部與鏡頭的距離，並更新臉型框提示
-function updateFaceGuide(landmarks, facingCamera) {
+function updateFaceGuide(landmarks, facingCamera, poseError) {
   const guide = $("faceGuide");
   const hint = $("faceDistanceHint");
 
@@ -409,8 +448,9 @@ function updateFaceGuide(landmarks, facingCamera) {
   }
 
 // 如果臉部轉向太多，優先顯示正面提示
+// 如果頭部姿勢不正確，顯示對應提示
 if (!facingCamera) {
-  hint.textContent = "請正對鏡頭";
+  hint.textContent = poseError || "請正對鏡頭";
   guide.style.borderColor = "#ef4444";
   return;
 }
@@ -482,14 +522,17 @@ function loop() {
     const a = landmarks ? exercise.measure(landmarks, video.videoWidth, video.videoHeight) : null;
     window.__oral = { ...window.__oral, frames: window.__oral.frames + 1, faces: window.__oral.faces + (landmarks ? 1 : 0), lastA: a };
     draw(landmarks);
-    const facingCamera = isFaceFacingCamera(landmarks);
-    // 只有在校正模式時才顯示臉部定位框
-const faceGuide = $("faceGuide");
-const faceDistanceHint = $("faceDistanceHint");
+    // 取得頭部姿勢錯誤提示
+    const poseError = getFacePoseError(landmarks);
+
+    // 沒有錯誤代表臉部正對鏡頭
+    const facingCamera = poseError === null;    // 只有在校正模式時才顯示臉部定位框
+    const faceGuide = $("faceGuide");
+    const faceDistanceHint = $("faceDistanceHint");
 
 // 校正尚未完成，或正在重新校正時，顯示定位框
 if (calibrationFinishedAt === 0 || mode === "calibrating") {
-  updateFaceGuide(landmarks, facingCamera);
+  updateFaceGuide(landmarks, facingCamera, poseError);
 
   faceGuide.hidden = false;
   faceDistanceHint.hidden = false;
@@ -520,8 +563,7 @@ if (calibrationFinishedAt === 0 || mode === "calibrating") {
     }
 
     // 顯示正面提示，不呼叫 step()，因此不會計數
-    say("請正對鏡頭");
-
+    say(poseError || "請正對鏡頭");
   } else {
 
     const previousCount = state.count;
