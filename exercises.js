@@ -9,6 +9,7 @@ export const LM = Object.freeze({
   faceLeft: 234,    // 左臉外緣
   faceRight: 454,   // 右臉外緣
   cheekLeftLower: 416,  // 左臉頰鼓起
+  cheekRightLower: 192, // 右臉頰鼓起
   noseTip: 1,           // 鼻尖作為臉部中央參考點
   eyeOuterLeft: 33,     // 左眼外眼角
   eyeOuterRight: 263,   // 右眼外眼角
@@ -98,6 +99,36 @@ export const EXERCISES = Object.freeze({
     measure: (lm, width, height) =>
       dist(
         lm[LM.cheekLeftLower],
+        lm[LM.noseTip],
+        width,
+        height
+      ) /
+      dist(
+        lm[LM.eyeOuterRight],
+        lm[LM.eyeOuterLeft],
+        width,
+        height
+      ),
+  }),
+
+   // 新增：右臉頰鼓起
+  rightCheek: Object.freeze({
+    name: "右臉頰鼓起",
+    hint: "鼓起右邊臉頰，並用手指輕輕頂住",
+
+    // 顯示右臉頰、鼻尖及兩眼外眼角的偵測點
+    points: [
+      LM.cheekRightLower,
+      LM.noseTip,
+      LM.eyeOuterRight,
+      LM.eyeOuterLeft
+    ],
+
+    // 右臉頰到鼻尖的距離 ÷ 兩眼外眼角距離
+    // 使用比例降低臉部遠近對量測值的影響
+    measure: (lm, width, height) =>
+      dist(
+        lm[LM.cheekRightLower],
         lm[LM.noseTip],
         width,
         height
