@@ -30,6 +30,48 @@ main { display: grid; gap: 16px; max-width: 960px; }
   object-fit: cover;
   transform: scaleX(-1); /* 像照鏡子 */
 }
+/* 臉型定位框：固定在攝影機畫面中央 */
+.face-guide {
+  position: absolute;
+
+  /* 設定臉型框大小 */
+  width: 40%;
+  height: 55%;
+
+  /* 將臉型框放在畫面中央 */
+  left: 50%;
+  top: 40%;
+  transform: translate(-50%, -50%);
+
+  /* 橢圓形外框 */
+  border: 3px dashed rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+
+  /* 不阻擋相機畫面 */
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* 臉部距離提示文字 */
+.face-distance-hint {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+
+  padding: 6px 14px;
+  border-radius: 8px;
+
+  background: rgba(0, 0, 0, 0.65);
+  color: white;
+
+  font-size: 1rem;
+  font-weight: bold;
+  text-align: center;
+
+  z-index: 3;
+  pointer-events: none;
+}
 .banner {
   position: absolute; left: 0; right: 0; bottom: 0;
   padding: 12px; text-align: center;

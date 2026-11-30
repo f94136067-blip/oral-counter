@@ -13,9 +13,18 @@
   </header>
 
   <main>
-    <div class="stage">
+      <div class="stage">
       <video id="video" playsinline muted></video>
       <canvas id="overlay"></canvas>
+
+      
+      <div id="faceGuide" class="face-guide" aria-hidden="true"></div><!-- 新增：臉型定位框，固定在攝影機畫面中央 -->
+       
+      <!-- 新增：顯示臉部距離提示 -->
+      <div id="faceDistanceHint" class="face-distance-hint">
+    請將臉放入框內
+      </div>
+
       <div id="calibBanner" class="banner" hidden></div>
     </div>
 

@@ -328,6 +328,45 @@ function waitForReleaseAfterCalibration(now, a) {
   speakMessage(message);
 }
 
+
+// 判斷臉部與鏡頭的距離，並更新臉型框提示
+function updateFaceGuide(landmarks) {
+  const guide = $("faceGuide");
+  const hint = $("faceDistanceHint");
+
+  // 如果目前沒有偵測到臉
+  if (!landmarks) {
+    hint.textContent = "尚未偵測到臉";
+    guide.style.borderColor = "#ffffff";
+    return;
+  }
+
+  // 使用臉部輪廓左右兩側的特徵點
+  // 234 是臉部一側，454 是另一側
+  const left = landmarks[234];
+  const right = landmarks[454];
+
+  // 計算臉部在畫面中的寬度比例
+  const faceWidth = Math.abs(right.x - left.x);
+
+  // 臉太遠：臉部寬度比例太小
+  if (faceWidth < 0.20) {
+    hint.textContent = "臉太遠，請靠近鏡頭";
+    guide.style.borderColor = "#facc15";
+  }
+  // 臉太近：臉部寬度比例太大
+  else if (faceWidth > 0.32) {
+    hint.textContent = "臉太近，請稍微遠離鏡頭";
+    guide.style.borderColor = "#facc15";
+  }
+  // 距離適當
+  else {
+    hint.textContent = "距離適當，可以開始";
+    guide.style.borderColor = "#3ee0b4";
+  }
+}
+
+
 function draw(landmarks) {
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
@@ -369,6 +408,7 @@ function loop() {
     const a = landmarks ? exercise.measure(landmarks, video.videoWidth, video.videoHeight) : null;
     window.__oral = { ...window.__oral, frames: window.__oral.frames + 1, faces: window.__oral.faces + (landmarks ? 1 : 0), lastA: a };
     draw(landmarks);
+    updateFaceGuide(landmarks);
 
     if (mode === "calibrating") {
       calibrationTick(now, a);
