@@ -253,6 +253,8 @@ async function start() {
 
 function startCalibration() {
   lastCountFrameTime = null;
+  // 重新校正時，重設校正完成時間
+calibrationFinishedAt = 0;
   mode = "calibrating";
   $("faceGuide").hidden = false;   // 開始校正時，顯示臉型定位框與距離提示
   $("faceDistanceHint").hidden = false;
@@ -297,15 +299,9 @@ if (!facingCamera) {
       }
     }
     // 只有正對鏡頭，而且成功取得動作數值時，才收集校正樣本
-if (current.collect) {
-
-  if (!facingCamera) {
-    // 頭部轉向時，不收集這一幀的樣本
-    banner.textContent = "請正對鏡頭，暫不收集樣本";
-  } else if (Number.isFinite(a)) {
-    // 正對鏡頭時，才把動作數值存入樣本
-    samples[current.collect].push(a);
-  }
+// 只有正對鏡頭，而且成功取得動作數值時，才收集樣本
+if (current.collect && Number.isFinite(a)) {
+  samples[current.collect].push(a);
 }
     return;
   }
