@@ -2,17 +2,20 @@
 import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 import { DEFAULTS, calibrate, initialState, step, faceLost } from "./counter.js";
 import { EXERCISES } from "./exercises.js";
+import { initEvaluation, recordSystemCount } from "./evaluation.js";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const MODEL_URL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
 
 // 校正時間軸（毫秒）：準備 2 秒 → 放鬆 3 秒 → 準備 2 秒 → 盡力 3 秒
 const CALIB_STEPS = [
-  { until: 2000, collect: null, text: "準備：請放鬆，看著鏡頭" },
-  { until: 5000, collect: "rest", text: "放鬆不動… 3 秒" },
-  { until: 7000, collect: null, text: "準備：等一下請盡力做動作並保持" },
-  { until: 10000, collect: "max", text: "盡力做並保持… 3 秒" },
+  { until: 2000, collect: null, text: "請準備一下，先放鬆看著鏡頭" },
+  { until: 5000, collect: "rest", text: "請保持放鬆" },
+  { until: 7000, collect: null, text: "請準備一下，等等要盡力做動作" },
+  { until: 10000, collect: "max", text: "可以開始了，請盡力做動作" },
 ];
+const CALIBRATION_NOTICE_MS = 1500;
+const NEXT_REP_MESSAGE = "準備下一下，可以開始囉！";
 
 let exercise = EXERCISES.pucker;
 const $ = (id) => document.getElementById(id);
@@ -21,8 +24,10 @@ const canvas = $("overlay");
 const ctx = canvas.getContext("2d");
 
 let landmarker = null;
-let mode = "idle";        // idle | calibrating | counting | completed
+let mode = "idle"; // idle | calibrating | waitingForRelease | counting | completed
 let calibStart = 0;
+let lastCalibrationStep = null;
+let calibrationFinishedAt = 0;
 let samples = { rest: [], max: [] };
 let calib = null;
 let state = initialState();
@@ -232,7 +237,8 @@ async function start() {
     await video.play();
     status("載入臉部特徵點模型中（第一次約需幾秒）…");
     landmarker = await loadModel();
-    status("模型已載入，相機運作中");
+    status("");
+    $("startBtn").textContent = "相機已開啟";
     say("請按「校正」");
     $("calibBtn").disabled = false;
     requestAnimationFrame(loop);
@@ -247,38 +253,79 @@ async function start() {
 function startCalibration() {
   mode = "calibrating";
   calibStart = performance.now();
+  lastCalibrationStep = null;
   samples = { rest: [], max: [] };
   $("calibBanner").hidden = false;
   $("resetBtn").disabled = true;
+  $("calibrationInfo").textContent = "校正中";
+  status("");
+  say("校正中");
 }
 
 function calibrationTick(now, a) {
   const elapsed = now - calibStart;
-  const current = CALIB_STEPS.find((s) => elapsed < s.until);
+  const current = CALIB_STEPS.find((step) => elapsed < step.until);
+  const banner = $("calibBanner");
+
   if (current) {
-    $("calibBanner").textContent = current.text;
-    if (current.collect && a !== null) {
-      samples = { ...samples, [current.collect]: [...samples[current.collect], a] };
+    const secondsLeft = Math.ceil((current.until - elapsed) / 1000);
+    banner.textContent = `${current.text}（剩 ${secondsLeft} 秒）`;
+    if (current !== lastCalibrationStep) {
+      lastCalibrationStep = current;
+      if (current.collect) {
+        speakMessage(current.collect === "rest" ? "請保持放鬆" : "可以開始了");
+      }
+    }
+    if (current.collect && Number.isFinite(a)) {
+      samples[current.collect].push(a);
     }
     return;
   }
-  $("calibBanner").hidden = true;
+
   if (!samples.rest.length || !samples.max.length) {
+    banner.hidden = true;
     mode = "idle";
+    $("calibrationInfo").textContent = "校正未完成";
     say("校正時偵測不到臉，請正對鏡頭再校正一次");
     return;
   }
+
   try {
     calib = calibrate(samples.rest, samples.max);
     state = initialState();
-    mode = "counting";
-    $("resetBtn").disabled = false;
-    status(`校正完成：放鬆 ${calib.rest.toFixed(3)}，盡力 ${calib.max.toFixed(3)}`);
-    say("開始練習！");
+    calibrationFinishedAt = now;
+    mode = "waitingForRelease";
+    $("calibrationInfo").textContent =
+      `校正數值｜放鬆 ${calib.rest.toFixed(3)}、盡力 ${calib.max.toFixed(3)}`;
+
+    const message = "校正結束，請先放鬆";
+    banner.textContent = message;
+    render();
+    say(message);
+    speakMessage(message);
   } catch (error) {
+    banner.hidden = true;
     mode = "idle";
+    $("calibrationInfo").textContent = "校正未完成";
     say(error.message);
   }
+}
+
+function waitForReleaseAfterCalibration(now, a) {
+  if (now - calibrationFinishedAt < CALIBRATION_NOTICE_MS || !Number.isFinite(a)) {
+    return;
+  }
+
+  const progress = (a - calib.rest) / (calib.max - calib.rest);
+  if (progress > DEFAULTS.releaseAt) return;
+
+  const message = "正式開始！可以做第一下囉";
+  state = Object.freeze({ ...initialState(), message });
+  mode = "counting";
+  $("calibBanner").hidden = true;
+  $("resetBtn").disabled = false;
+  render();
+  speakMessage(message);
 }
 
 function draw(landmarks) {
@@ -295,13 +342,22 @@ function draw(landmarks) {
   }
 }
 
-function render() {
-  $("count").textContent = String(state.count);
-  const pct = Math.max(0, Math.min(1, state.p)) * 100;
-  $("barFill").style.width = `${pct}%`;
+function renderSettings() {
+  $("countTarget").textContent = $("targetSel").value;
   const hold = options().holdMs / 1000;
   $("hold").textContent = `維持 ${(state.heldMs / 1000).toFixed(1)} / ${hold} 秒`;
-  say(state.message);
+}
+
+function render() {
+  $("count").textContent = String(state.count);
+  renderSettings();
+
+  const missingFace = state.message === "偵測不到臉";
+  const pct = missingFace ? 0 : Math.max(0, Math.min(1, state.p)) * 100;
+  $("barFill").style.width = `${pct}%`;
+  $("amplitudeBar").setAttribute("aria-valuenow", Math.round(pct));
+  $("message").classList.toggle("needs-attention", missingFace);
+  say(missingFace ? "暫停計數，請正對鏡頭" : state.message);
 }
 
 function loop() {
@@ -316,54 +372,33 @@ function loop() {
 
     if (mode === "calibrating") {
       calibrationTick(now, a);
-   } else if (mode === "counting") {
+    } else if (mode === "waitingForRelease") {
+      waitForReleaseAfterCalibration(now, a);
+    } else if (mode === "counting") {
+      const previousCount = state.count;
+      const previousMessage = state.message;
+      state = Number.isFinite(a)
+        ? step(state, a, now, calib, options())
+        : faceLost(state);
 
-  // ① 記錄更新前的次數與提示文字
-  const previousCount = state.count;
-  const previousMessage = state.message;
+      if (state.message !== previousMessage &&
+          (state.message === "再撐久一點" || state.message === NEXT_REP_MESSAGE)) {
+        speakMessage(state.message);
+      }
 
-  // ② 更新計數狀態
-  state = a === null
-    ? faceLost(state)
-    : step(state, a, now, calib, options());
+      if (state.count > previousCount) {
+        recordSystemCount();
+        speakCount(state.count);
+        saveDailyCount(exercise.name);
+        renderDailyRecords();
+      }
 
-  // ③ 只有剛出現「再撐久一點」時才唸出提示
-  if (
-    state.message === "再撐久一點" &&
-    previousMessage !== "再撐久一點"
-  ) {
-    speakMessage(state.message);
-  }
-
-  // ④ 只有計數增加時，才唸出中文次數
-  if (state.count > previousCount) {
-    speakCount(state.count);
-    
-    saveDailyCount(exercise.name);   // 計數每增加一下，就保存當天的練習紀錄
-    renderDailyRecords();  // 更新網頁上的紀錄表格
-  }
-
-  // ⑤ 達到目標次數後，停止計數
-  if (state.count >= options().targetCount) {
-    mode = "completed";
-    state = Object.freeze({
-      ...state,
-      message: "完成今天的練習！",
-    });
-  }
-
-      // 達到目標次數後，切換成完成狀態，停止繼續計數
       if (state.count >= options().targetCount) {
         mode = "completed";
-        state = Object.freeze({
-         ...state,
-         message: "完成今天的練習！",
-    });
-  }
+        state = Object.freeze({ ...state, message: "完成今天的練習！" });
+      }
 
-  render();
-  } else {
-      status(landmarks ? "相機運作中，已偵測到臉" : "偵測不到臉：請正對鏡頭、讓臉部光線充足");
+      render();
     }
   }
   requestAnimationFrame(loop);
@@ -371,6 +406,8 @@ function loop() {
 
 $("startBtn").addEventListener("click", start);
 $("calibBtn").addEventListener("click", startCalibration);
+$("targetSel").addEventListener("change", renderSettings);
+$("holdSel").addEventListener("change", renderSettings);
 $("resetBtn").addEventListener("click", () => {
   // 將次數歸零
   state = initialState();
@@ -414,13 +451,17 @@ $("exerciseSel").addEventListener("change", (event) => {
     say("動作已切換，請先開啟相機，再重新校正");
   }
 
-  status("已切換動作，舊的校正結果已清除");
+  $("calibrationInfo").textContent = "尚未校正";
+  status("");
 });
 
 
 // 點擊按鈕切換語音開關
 $("speechBtn").addEventListener("click", () => {
   speechEnabled = !speechEnabled;
+  $("speechHint").textContent = speechEnabled
+    ? "現在是開的喔"
+    : "點我開啟語音輔助";
 
   $("speechBtn").textContent = speechEnabled
     ? "語音：開"
@@ -445,3 +486,13 @@ $("speechBtn").addEventListener("click", () => {
 
 // 網頁開啟時，先顯示已保存的最近 7 天紀錄
 renderDailyRecords();
+
+initEvaluation({
+  canStart: () =>
+    mode === "counting" &&
+    state.phase === "ready" &&
+    state.smoothed !== null &&
+    state.p <= DEFAULTS.releaseAt &&
+    state.message !== "偵測不到臉",
+  getExercise: () => exercise.name,
+});
