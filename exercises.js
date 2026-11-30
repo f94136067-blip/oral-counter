@@ -8,7 +8,7 @@ export const LM = Object.freeze({
   lowerLipIn: 14,   // 下唇內緣中央
   faceLeft: 234,    // 左臉外緣
   faceRight: 454,   // 右臉外緣
-  cheekLeftLower: 57,  // 左臉頰鼓起
+  cheekLeftLower: 416,  // 左臉頰鼓起
   cheekRightLower: 192, // 右臉頰鼓起
   noseTip: 1,           // 鼻尖作為臉部中央參考點
   eyeOuterLeft: 33,     // 左眼外眼角
