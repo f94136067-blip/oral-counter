@@ -421,7 +421,7 @@ function getFacePoseError(landmarks) {
   const noseVerticalRatio = (noseY - eyeY) / faceHeight;
 
   // 鼻尖太靠近眼睛，可能是抬頭
-  if (noseVerticalRatio < 0.28) {
+  if (noseVerticalRatio < 0.23) {
     return "請勿抬頭，眼睛看向鏡頭";
   }
 
